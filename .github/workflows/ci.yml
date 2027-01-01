@@ -1,0 +1,23 @@
+name: CI
+on: [push, pull_request]
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [18, 20, 22]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm test
+      - name: CLI smoke (2027 preset must overflow the old 8192 default)
+        run: |
+          node src/cli.mjs --preset india-dsc-2027 --reserved 8192 && exit 1 || test $? -eq 1
+          node src/cli.mjs --preset india-dsc-2027 --reserved 24576
