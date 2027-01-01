@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CMS Placeholder Planner — reserve enough bytes for a PDF CMS signature</title>
+<meta name="description" content="Estimate the PDF signature /Contents reservation for RSA, ECDSA, Ed25519 and ML-DSA keys, certificate chains and RFC 3161 timestamps. Offline, no upload, EN/HI/MR.">
+<style>
+  :root { color-scheme: light dark; --accent:#0b5cad; --bad:#b00020; --warn:#8a5a00; --ok:#0a6b2d; }
+  body { font-family: system-ui, sans-serif; margin: 0 auto; max-width: 52rem; padding: 1rem; line-height: 1.5; }
+  h1 { font-size: 1.6rem; margin-bottom: .25rem; }
+  .tagline { margin-top: 0; opacity: .85; }
+  form { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: .75rem; margin: 1rem 0; }
+  label { display: grid; gap: .25rem; font-weight: 600; }
+  input, select, textarea, button { font: inherit; padding: .45rem; border-radius: .4rem; border: 1px solid #8888; }
+  button { background: var(--accent); color: #fff; border: 0; cursor: pointer; font-weight: 700; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .big { font-size: 1.35rem; font-weight: 800; }
+  table { border-collapse: collapse; width: 100%; margin: .75rem 0; }
+  th, td { border: 1px solid #8886; padding: .4rem .6rem; text-align: left; }
+  .overflow { color: var(--bad); font-weight: 800; }
+  .tight { color: var(--warn); font-weight: 700; }
+  .comfortable { color: var(--ok); font-weight: 700; }
+  .bar { height: 1.1rem; background: #8883; border-radius: .3rem; overflow: hidden; display: flex; }
+  .bar span { display: block; height: 100%; }
+  .note { opacity: .85; font-size: .92rem; }
+  .langs button { background: transparent; color: inherit; border: 1px solid #8888; padding: .2rem .6rem; }
+</style>
+</head>
+<body>
+<header>
+  <div class="langs" role="group" aria-label="Language">
+    <button type="button" data-lang="en">English</button>
+    <button type="button" data-lang="hi">हिन्दी</button>
+    <button type="button" data-lang="mr">मराठी</button>
+  </div>
+  <h1 id="t-title">CMS Placeholder Planner</h1>
+  <p class="tagline" id="t-tagline"></p>
+</header>
+
+<form id="plan-form">
+  <label><span id="t-signerKey"></span>
+    <select id="signerKey"></select></label>
+  <label><span id="t-chainCount"></span>
+    <input id="chainCount" type="number" min="0" max="10" value="3"></label>
+  <label><span id="t-timestamp"></span>
+    <input id="useTimestamp" type="checkbox" checked></label>
+  <label><span id="t-timestampKey"></span>
+    <select id="timestampKey"></select></label>
+  <label><span id="t-margin"></span>
+    <input id="margin" type="number" min="0" max="200" value="15"></label>
+</form>
+
+<section aria-live="polite">
+  <p><span id="t-estimate"></span>: <span class="big" id="estimate"></span></p>
+  <p><span id="t-recommended"></span>: <span class="big" id="recommended"></span>
+     <span class="note" id="hexNote"></span></p>
+  <div class="bar" id="bar" role="img" aria-label="Component breakdown"></div>
+  <table>
+    <thead><tr><th id="t-reserved"></th><th id="t-verdict"></th><th id="t-headroom"></th></tr></thead>
+    <tbody id="verdicts"></tbody>
+  </table>
+  <ul id="components"></ul>
+  <p class="note" id="t-warning"></p>
+</section>
+
+<section>
+  <label><span id="t-measure"></span>
+    <textarea id="pem" rows="5" spellcheck="false"
+      placeholder="-----BEGIN CERTIFICATE-----"></textarea></label>
+  <p><button type="button" id="measureBtn"></button> <output id="measureOut"></output></p>
+</section>
+
+<script type="module">
+import { KEY_TYPES, planPlaceholder, measurePemCertificates } from "./src/core.mjs";
+import { strings } from "./src/i18n.mjs";
+
+const $ = (id) => document.getElementById(id);
+let lang = "en";
+const colours = ["#0b5cad", "#e07b00", "#0a6b2d", "#7b3fa0", "#b00020", "#555"];
+
+for (const select of [$("signerKey"), $("timestampKey")]) {
+  for (const [value, info] of Object.entries(KEY_TYPES)) {
+    select.add(new Option(info.label, value));
+  }
+}
+$("signerKey").value = "rsa-4096";
+$("timestampKey").value = "rsa-4096";
+
+function render() {
+  const s = strings(lang);
+  document.documentElement.lang = lang;
+  for (const key of ["title", "tagline", "signerKey", "chainCount", "timestamp",
+    "timestampKey", "margin", "estimate", "recommended", "reserved", "verdict",
+    "headroom", "measure", "warning"]) {
+    const el = $("t-" + key);
+    if (el) el.textContent = s[key];
+  }
+  $("measureBtn").textContent = s.measureButton;
+
+  const plan = planPlaceholder({
+    signerKey: $("signerKey").value,
+    chainCount: Number($("chainCount").value),
+    timestamp: $("useTimestamp").checked
+      ? { key: $("timestampKey").value, chainCount: 2 } : null,
+    marginPercent: Number($("margin").value),
+  });
+  $("estimate").textContent = `${plan.estimatedBytes.toLocaleString()} ${s.bytes}`;
+  $("recommended").textContent = `${plan.recommendedBytes.toLocaleString()} ${s.bytes}`;
+  $("hexNote").textContent = `${s.hexNote} (${plan.recommendedHexChars.toLocaleString()})`;
+  $("bar").innerHTML = plan.components.map((c, i) =>
+    `<span title="${c.id}: ${c.bytes}" style="width:${(100 * c.bytes / plan.estimatedBytes).toFixed(1)}%;background:${colours[i % colours.length]}"></span>`).join("");
+  $("components").innerHTML = plan.components.map((c) =>
+    `<li><strong>${c.id}</strong>: ${c.bytes.toLocaleString()} ${s.bytes} — ${c.note}</li>`).join("");
+  $("verdicts").innerHTML = plan.verdicts.map((v) =>
+    `<tr><td>${v.reservedBytes.toLocaleString()}</td>` +
+    `<td class="${v.verdict}">${s[v.verdict]}</td>` +
+    `<td>${v.headroomBytes.toLocaleString()} ${s.bytes}</td></tr>`).join("");
+}
+
+$("plan-form").addEventListener("input", render);
+document.querySelectorAll("[data-lang]").forEach((b) =>
+  b.addEventListener("click", () => { lang = b.dataset.lang; render(); }));
+$("measureBtn").addEventListener("click", () => {
+  try {
+    const m = measurePemCertificates($("pem").value);
+    $("measureOut").textContent =
+      `${m.count} certificate(s): [${m.sizes.join(", ")}] = ${m.totalBytes} DER bytes`;
+  } catch (err) {
+    $("measureOut").textContent = err.message;
+  }
+});
+render();
+</script>
+</body>
+</html>
